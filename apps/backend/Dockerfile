@@ -14,6 +14,7 @@
 ###########################################
 # Bitcoind
 ###########################################
+FROM ghcr.io/horizon-btc/bitcoin:29.5.knots20260508@sha256:2affefad561cc95b1a1a65974f906027d5b1645d1d747bb5bf0ba57d4f372396 AS bitcoind_29_5
 FROM ghcr.io/horizon-btc/bitcoin:29.4.3.knots20260508@sha256:4e0de64049f4f9462ef72d6a786800bdc95b7b84c84b97cdb89c465dad962347 AS bitcoind_29_4_6
 FROM ghcr.io/retropex/bitcoin:29.4.2.knots20260508@sha256:0e634291a038dfc64b8fe0b6e7d12828f269e8592879811f7c04d4fabffe9f97 AS bitcoind_29_4_5
 FROM ghcr.io/retropex/bitcoin:29.4.2.knots20260508rc2@sha256:e464c954db9e803696e7aebc4b2fe5167b4b155647e2e08875a85cf4ebb601b8 AS bitcoind_29_4_4
@@ -58,7 +59,9 @@ WORKDIR /repo/apps/backend
 VOLUME /data
 
 # bitcoind binaries
-RUN mkdir -p /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/v29.4.2.knots20260508 /opt/bitcoind/v29.4.2.knots20260508rc2 /opt/bitcoind/v29.4.1.knots20260508 /opt/bitcoind/v29.4.1.knots20260508rc5 /opt/bitcoind/v29.4.1.knots20260508rc4 /opt/bitcoind/v29.4.knots20260508 /opt/bitcoind/v29.3.knots20260508 /opt/bitcoind/v29.3.knots20260507 /opt/bitcoind/v29.3.knots20260210 /opt/bitcoind/v29.2.knots20251110 /opt/bitcoind/v29.2 /opt/bitcoind/v29.1
+RUN mkdir -p /opt/bitcoind/v29.5.knots20260508 /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/v29.4.2.knots20260508 /opt/bitcoind/v29.4.2.knots20260508rc2 /opt/bitcoind/v29.4.1.knots20260508 /opt/bitcoind/v29.4.1.knots20260508rc5 /opt/bitcoind/v29.4.1.knots20260508rc4 /opt/bitcoind/v29.4.knots20260508 /opt/bitcoind/v29.3.knots20260508 /opt/bitcoind/v29.3.knots20260507 /opt/bitcoind/v29.3.knots20260210 /opt/bitcoind/v29.2.knots20251110 /opt/bitcoind/v29.2 /opt/bitcoind/v29.1
+COPY --from=bitcoind_29_5 /bin/bitcoind    /opt/bitcoind/v29.5.knots20260508/bitcoind
+COPY --from=bitcoind_29_5 /bin/bitcoin-cli /opt/bitcoind/v29.5.knots20260508/bitcoin-cli
 COPY --from=bitcoind_29_4_6 /bin/bitcoind    /opt/bitcoind/v29.4.3.knots20260508/bitcoind
 COPY --from=bitcoind_29_4_6 /bin/bitcoin-cli /opt/bitcoind/v29.4.3.knots20260508/bitcoin-cli
 COPY --from=bitcoind_29_4_5 /bin/bitcoind    /opt/bitcoind/v29.4.2.knots20260508/bitcoind
@@ -91,7 +94,7 @@ RUN chown 1000:1000 /opt/bitcoind
 
 # Symbolic link for default bitcoind binary
 # By default we point to the latest version of Bitcoin Knots
-RUN ln -sfn /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/current
+RUN ln -sfn /opt/bitcoind/v29.5.knots20260508 /opt/bitcoind/current
 RUN ln -sfn /opt/bitcoind/current/bitcoind    /usr/local/bin/bitcoind
 RUN ln -sfn /opt/bitcoind/current/bitcoin-cli /usr/local/bin/bitcoin-cli
 
@@ -141,7 +144,9 @@ COPY --from=app-builder /repo/libs/settings/dist ./libs/settings/dist
 COPY --from=app-builder /repo/libs/shared-types/dist ./libs/shared-types/dist
 
 # bitcoind binaries
-RUN mkdir -p /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/v29.4.2.knots20260508 /opt/bitcoind/v29.4.2.knots20260508rc2 /opt/bitcoind/v29.4.1.knots20260508 /opt/bitcoind/v29.4.1.knots20260508rc5 /opt/bitcoind/v29.4.1.knots20260508rc4 /opt/bitcoind/v29.4.knots20260508 /opt/bitcoind/v29.3.knots20260508 /opt/bitcoind/v29.3.knots20260507 /opt/bitcoind/v29.3.knots20260210 /opt/bitcoind/v29.2.knots20251110 /opt/bitcoind/v29.2 /opt/bitcoind/v29.1
+RUN mkdir -p /opt/bitcoind/v29.5.knots20260508 /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/v29.4.2.knots20260508 /opt/bitcoind/v29.4.2.knots20260508rc2 /opt/bitcoind/v29.4.1.knots20260508 /opt/bitcoind/v29.4.1.knots20260508rc5 /opt/bitcoind/v29.4.1.knots20260508rc4 /opt/bitcoind/v29.4.knots20260508 /opt/bitcoind/v29.3.knots20260508 /opt/bitcoind/v29.3.knots20260507 /opt/bitcoind/v29.3.knots20260210 /opt/bitcoind/v29.2.knots20251110 /opt/bitcoind/v29.2 /opt/bitcoind/v29.1
+COPY --from=bitcoind_29_5 /bin/bitcoind    /opt/bitcoind/v29.5.knots20260508/bitcoind
+COPY --from=bitcoind_29_5 /bin/bitcoin-cli /opt/bitcoind/v29.5.knots20260508/bitcoin-cli
 COPY --from=bitcoind_29_4_6 /bin/bitcoind    /opt/bitcoind/v29.4.3.knots20260508/bitcoind
 COPY --from=bitcoind_29_4_6 /bin/bitcoin-cli /opt/bitcoind/v29.4.3.knots20260508/bitcoin-cli
 COPY --from=bitcoind_29_4_5 /bin/bitcoind    /opt/bitcoind/v29.4.2.knots20260508/bitcoind
@@ -174,7 +179,7 @@ RUN chown 1000:1000 /opt/bitcoind
 
 # Symbolic link for default bitcoind binary
 # By default we point to the latest version of Bitcoin Knots
-RUN ln -sfn /opt/bitcoind/v29.4.3.knots20260508 /opt/bitcoind/current
+RUN ln -sfn /opt/bitcoind/v29.5.knots20260508 /opt/bitcoind/current
 RUN ln -sfn /opt/bitcoind/current/bitcoind    /usr/local/bin/bitcoind
 RUN ln -sfn /opt/bitcoind/current/bitcoin-cli /usr/local/bin/bitcoin-cli
 
