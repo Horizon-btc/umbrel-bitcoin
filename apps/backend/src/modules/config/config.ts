@@ -420,7 +420,7 @@ async function mergeAndValidateSettings(patch: Partial<SettingsSchema>): Promise
 
 const configUpdateSchema = z
 	.object({
-		// A patch for settings.json, validated against the settings schema of the selected Bitcoin Core version
+		// A patch for settings.json, validated against the settings schema of the selected Bitcoin Knots version
 		settings: z.record(z.unknown()).optional(),
 		// The user's custom lines for bitcoin.conf. Any text: comments (#), blank lines, section headers, etc.
 		customOptions: z.string().optional(),
@@ -474,7 +474,7 @@ export async function updateConfig(update: ConfigUpdate): Promise<SavedConfig> {
 	} catch (error) {
 		// The files are written, so this is not a failed save. The UI looks for the start of this message.
 		const reason = error instanceof Error ? error.message : String(error)
-		throw new Error(`Your changes were saved, but Bitcoin Core failed to restart: ${reason}`, {cause: error})
+		throw new Error(`Your changes were saved, but Bitcoin Knots failed to restart: ${reason}`, {cause: error})
 	}
 
 	return {settings, customOptions: userLines}

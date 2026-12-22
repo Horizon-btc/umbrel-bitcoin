@@ -19,7 +19,7 @@ import {type SettingsSchema} from '#settings'
 
 const WS_TOKEN = randomBytes(16).toString('hex')
 
-// Config mutations write shared files and restart Bitcoin Core, so run each complete operation sequentially.
+// Config mutations write shared files and restart Bitcoin Knots, so run each complete operation sequentially.
 const configMutationQueue = new PQueue({concurrency: 1})
 
 // We attach a global error handler for all routes (see bottom of this file)

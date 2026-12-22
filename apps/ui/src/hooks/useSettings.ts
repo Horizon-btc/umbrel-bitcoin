@@ -17,7 +17,7 @@ export function useSettings() {
 type ConfigUpdate = {settings?: Partial<SettingsSchema>; customOptions?: string}
 export type SavedConfig = {settings?: SettingsSchema; customOptions?: string}
 
-// Saves the changed settings and/or the changed custom bitcoin.conf overrides in a single request, so that Bitcoin Core
+// Saves the changed settings and/or the changed custom bitcoin.conf overrides in a single request, so that Bitcoin Knots
 // only restarts once. Whatever is left out is left unchanged, and the response has what was saved for each part given.
 export function useSaveConfig() {
 	const qc = useQueryClient()
@@ -46,7 +46,7 @@ export function useSaveConfig() {
 			qc.invalidateQueries({queryKey: ['bitcoind', 'version']})
 		},
 
-		// We can't always tell how far a failed save got (e.g., the connection dropped while Bitcoin Core was restarting),
+		// We can't always tell how far a failed save got (e.g., the connection dropped while Bitcoin Knots was restarting),
 		// so re-fetch what is actually saved. Unsaved edits are kept if nothing changed on the server.
 		onError: () => {
 			// Not returned, so that the error is reported right away instead of after the re-fetch

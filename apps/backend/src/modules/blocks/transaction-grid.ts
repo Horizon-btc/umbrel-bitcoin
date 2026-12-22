@@ -2,7 +2,7 @@ import PQueue from 'p-queue'
 
 import type {Block} from '#types'
 
-// Compute the same 20×20 grid for live blocks (decoded by Core) and history
+// Compute the same 20×20 grid for live blocks (decoded by Knots) and history
 // (weights only). A cell is 10,000 weight units, so even a whole early block
 // can round to zero. Reserve [] for blocks whose grid hasn't been loaded.
 export function transactionGrid(weights: Iterable<number>): Block['transactionGrid'] {
@@ -42,7 +42,7 @@ export function transactionGrid(weights: Iterable<number>): Block['transactionGr
 	return grid
 }
 
-// Core has already validated the block. Walk its serialization once, skipping
+// Knots has already validated the block. Walk its serialization once, skipping
 // scripts and witness items by length without materializing any transactions.
 export function* transactionWeights(hex: string): Generator<number> {
 	const block = Buffer.from(hex, 'hex')
@@ -122,7 +122,7 @@ export function createGridLoader(readBlock: (hash: string) => Promise<string>, c
 			throw Object.assign(new Error('Too many pending block grids'), {statusCode: 503})
 		}
 		return queue.add(async () => {
-			// Skip abandoned work before touching Core. Let a read already in
+			// Skip abandoned work before touching Knots. Let a read already in
 			// progress finish so rapid scrolling never frees its slot early.
 			if (disconnected()) return
 			const existing = cache.get(hash)

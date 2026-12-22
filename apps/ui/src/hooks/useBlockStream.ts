@@ -18,7 +18,7 @@ export function useBlockStream() {
 	const stage = syncStage(syncStatus)
 
 	// The polled height going DOWN (invalidateblock, reindex) means cached
-	// blocks and history pages may hold blocks that left the chain. Core doesn't
+	// blocks and history pages may hold blocks that left the chain. Knots doesn't
 	// announce blocks being disconnected without a new tip, so the backend can't
 	// send a reorg message for this case. Reorgs to a new tip arrive over the
 	// WebSocket instead (see lib/block-stream.ts).
@@ -34,7 +34,7 @@ export function useBlockStream() {
 	}, [syncStatus?.blockHeight, qc])
 
 	useEffect(() => {
-		// A restarted backend can accept sockets before Core's RPC is ready.
+		// A restarted backend can accept sockets before Knots' RPC is ready.
 		// Reconnect and catch up when the polled RPC query recovers.
 		if (stage !== 'synced' || isError) return
 

@@ -8,7 +8,7 @@ const chain = (prefix, length) => Array.from({length}, (_, height) => `${prefix}
 const cacheOf = (hashes, from = 0) => new Map(hashes.slice(from).map((hash, i) => [from + i, {height: from + i, hash}]))
 const tipOf = (hashes, height) => ({height, hash: hashes[height], previousblockhash: hashes[height - 1]})
 
-// Core's getblockhash for the active chain, recording every call
+// Knots' getblockhash for the active chain, recording every call
 function core(active) {
 	const calls = []
 	const getBlockHash = async (height) => {
@@ -28,7 +28,7 @@ test('a tip that builds on the cached chain changes nothing and costs no RPC cal
 })
 
 test('a one-block reorg drops the orphaned block below the new tip', async () => {
-	// Cached a0..a4; Core switched to b4, b5 on top of a3 and only announced b5
+	// Cached a0..a4; Knots switched to b4, b5 on top of a3 and only announced b5
 	const old = chain('a', 5)
 	const active = [...old.slice(0, 4), 'b4', 'b5']
 	const cache = cacheOf(old)

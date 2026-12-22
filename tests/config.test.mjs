@@ -140,7 +140,7 @@ test('updateConfig says the changes were saved when bitcoind fails to restart', 
 		throw new Error('boom')
 	})
 	await assert.rejects(updateConfig({settings: {dbcache: 630}, customOptions: 'maxmempool=330'}), {
-		message: 'Your changes were saved, but Bitcoin Core failed to restart: boom',
+		message: 'Your changes were saved, but Bitcoin Knots failed to restart: boom',
 	})
 	assert.equal(restart.callCount(), 1)
 	const [settings, , conf] = await read(configFiles)

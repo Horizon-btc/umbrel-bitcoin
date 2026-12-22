@@ -1,12 +1,12 @@
 // Reorg detection for the height-keyed block caches.
 //
-// Bitcoin Core's ZMQ hashblock only announces the new chain tip. When Core
+// Bitcoin Knots' ZMQ hashblock only announces the new chain tip. When Knots
 // switches to a competing branch, the blocks it switched to below the new tip
 // are never announced, so a cache keyed by height would keep serving the
 // orphaned blocks. Each new tip is therefore checked against what is cached
 // below it before it is cached itself.
 //
-// Kept free of runtime imports so it can be tested without Core or ZMQ.
+// Kept free of runtime imports so it can be tested without Knots or ZMQ.
 
 import type {Block} from '#types'
 

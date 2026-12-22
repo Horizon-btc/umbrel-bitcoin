@@ -264,7 +264,7 @@ let fullPrimeComplete = false
 // Bitcoin Knots ZMQ block notifiers are silent during IBD, so this only fires
 // when IBD is complete. During post-IBD catch-up (blocks < headers), we skip
 // until the node reaches the tip. Once at the tip, we fetch the new block by
-// hash, check whether Core switched branches underneath it (hashblock only
+// hash, check whether Knots switched branches underneath it (hashblock only
 // announces the new tip), cache it, and broadcast to WebSocket clients.
 blockStream.on('block', async (hash: string) => {
 	if (processing) return

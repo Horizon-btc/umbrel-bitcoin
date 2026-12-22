@@ -96,7 +96,7 @@ export type Block = {
 	transactionGrid: {size: number; numberOfBlocks: number}[]
 }
 
-// Sent on /ws/blocks (alongside Block messages) when Core switched to a
+// Sent on /ws/blocks (alongside Block messages) when Knots switched to a
 // competing branch: every block from forkHeight up may have been replaced
 export type BlockReorgMessage = {
 	type: 'reorg'

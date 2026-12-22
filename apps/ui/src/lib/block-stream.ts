@@ -29,7 +29,7 @@ export function blockPageIsComplete(data: Block[] | undefined, pageStart: number
 }
 
 // Marks stale every given page that is missing blocks below the tip, so the
-// ones on screen refetch. Needed while Core is out of IBD but still catching
+// ones on screen refetch. Needed while Knots is out of IBD but still catching
 // up to its headers: the polled height advances, but the backend sends no
 // block announcements until the node reaches the tip, so nothing else
 // refreshes the page. Pages already being refreshed are left alone.
@@ -63,7 +63,7 @@ export function blockStreamHandlers(qc: QueryClient) {
 			try {
 				const message = JSON.parse(ev.data) as Block | BlockReorgMessage
 
-				// Core switched branches: every block from forkHeight up may have been
+				// Knots switched branches: every block from forkHeight up may have been
 				// replaced. The backend has already dropped them from its caches, so
 				// refetch the tip lists and every history page that reaches the fork
 				// (pages off screen refetch when they next mount).

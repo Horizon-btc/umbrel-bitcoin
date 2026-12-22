@@ -535,7 +535,7 @@ export default function SettingsCard() {
 			updateToastId.current = toast.loading('Hang tight, Bitcoin Knots is restarting...', {duration: Infinity})
 		}, 1000)
 
-		// Only what changed is sent, in a single request, so Bitcoin Core restarts once no matter what changed
+		// Only what changed is sent, in a single request, so Bitcoin Knots restarts once no matter what changed
 		const update = {settings: isDirty ? data : undefined, customOptions: isOverridesDirty ? overrides : undefined}
 
 		// The result is handled on the promise and not in callbacks given to mutate(): those are skipped when the user has
@@ -559,7 +559,7 @@ export default function SettingsCard() {
 					clearTimeout(updateTimer.current!)
 					const id = updateToastId.current
 					const msg = err instanceof Error ? err.message : 'Unknown error'
-					// The backend starts its message like this when the changes were saved but Bitcoin Core could not be restarted.
+					// The backend starts its message like this when the changes were saved but Bitcoin Knots could not be restarted.
 					// That is not a failed save, so the message is shown as it is. The saved values are re-fetched by useSaveConfig.
 					const text = msg.startsWith('Your changes were saved') ? msg : `Failed to save: ${msg}`
 
