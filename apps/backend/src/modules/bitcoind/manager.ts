@@ -14,6 +14,7 @@ import {
 	BITCOIN_KNOTS_VERSIONS_DIR,
 	BITCOIN_KNOTS_CURRENT_SYMLINK,
 } from '../../lib/paths.js'
+import {bitcoindEnv, clearIfReindexing, isFullySynced} from './malloc-arenas.js'
 
 // Version helpers
 // TODO: determine whether these would be better as async/await (and therefor entire start() as well)
@@ -172,8 +173,15 @@ export class BitcoindManager {
 
 		this.startedAt = Date.now()
 
+		// One malloc arena once the node is fully synced (see malloc-arenas.ts)
+		clearIfReindexing(this.extraArgs)
+		const env = bitcoindEnv(isFullySynced())
+		if (env['MALLOC_ARENA_MAX'] !== undefined)
+			console.log('[bitcoind-manager] MALLOC_ARENA_MAX =', env['MALLOC_ARENA_MAX'])
+
 		this.child = spawn(this.bin, [`-datadir=${this.datadir}`, ...this.extraArgs], {
 			stdio: ['pipe', 'pipe', 'pipe'],
+			env,
 		}) as ChildProcessWithoutNullStreams
 
 		this.lastError = null

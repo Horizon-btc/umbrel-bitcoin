@@ -1,5 +1,7 @@
 import {BitcoindManager} from './manager.js'
 import {ensureConfig} from '../config/config.js'
+import {rpcClient} from './rpc-client.js'
+import {isFullySynced, markFullySynced} from './malloc-arenas.js'
 
 import type {BitcoindVersion, BitcoindStatus, BitcoindLifecycleResponse, ExitInfo} from '#types'
 import type WebSocket from 'ws'
@@ -13,6 +15,25 @@ export async function bootBitcoind(): Promise<void> {
 	await ensureConfig()
 
 	bitcoind.start()
+	watchSync()
+}
+
+// Records once that the node has finished its initial sync (see malloc-arenas.ts)
+const SYNC_CHECK_MS = 10 * 60 * 1000
+function watchSync() {
+	const check = async () => {
+		if (isFullySynced() || !bitcoind.status().running) return
+		try {
+			const info = await rpcClient.command<{initialblockdownload: boolean; blocks: number; headers: number}>(
+				'getblockchaininfo',
+			)
+			if (!info.initialblockdownload && info.blocks > 0 && info.blocks === info.headers) markFullySynced()
+		} catch {
+			// RPC not up yet (e.g., still loading the block index): try again on the next check
+		}
+	}
+	setInterval(check, SYNC_CHECK_MS).unref()
+	setTimeout(check, 60 * 1000).unref()
 }
 
 // Public façade for the singleton BitcoindManager.
