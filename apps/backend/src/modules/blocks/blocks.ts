@@ -33,8 +33,10 @@ import PQueue from 'p-queue'
 import {rpcClient} from '../bitcoind/rpc-client.js'
 import {bitcoind} from '../bitcoind/bitcoind.js'
 import {blockStream} from './zmq-subscriber.js'
+import {dropReorgedBlocks} from './reorg.js'
+import {createGridLoader, transactionGrid} from './transaction-grid.js'
 
-import type {Block, RawBlock, RawTransaction} from '#types'
+import type {Block, BlockReorgMessage, RawBlock, RawTransaction} from '#types'
 
 const rpcQueue = new PQueue({concurrency: 10})
 
@@ -56,38 +58,6 @@ function computeFeeRatePercentiles(txs: RawTransaction[]): {p10: number; p50: nu
 
 	const pick = (p: number) => feeRates[Math.min(Math.floor((p / 100) * feeRates.length), feeRates.length - 1)]
 	return {p10: pick(10), p50: pick(50), p90: pick(90)}
-}
-
-function transactionGrid(transactions: RawTransaction[], gridSize: number) {
-	const TOTAL_BLOCK_SIZE = 4_000_000
-
-	const squareSizes = Array.from({length: gridSize}, (_, i) => i + 1).map((size) => ({
-		size,
-		totalWeight: 0,
-		numberOfBlocks: 0,
-	}))
-
-	for (const transaction of transactions) {
-		const txPercentageOfBlock = transaction.weight / TOTAL_BLOCK_SIZE
-		for (const chunk of squareSizes) {
-			const chunkPercentageOfGrid = Math.pow(chunk.size / gridSize, 2)
-			if (txPercentageOfBlock < chunkPercentageOfGrid) {
-				chunk.totalWeight += transaction.weight
-				break
-			}
-		}
-	}
-
-	for (const chunk of squareSizes) {
-		const chunkPercentageOfGrid = Math.pow(chunk.size / gridSize, 2)
-		const chunkPercentageOfBlock = chunk.totalWeight / TOTAL_BLOCK_SIZE
-		const numberOfBlocks = Math.round(chunkPercentageOfBlock / chunkPercentageOfGrid)
-		chunk.numberOfBlocks = numberOfBlocks
-	}
-
-	return squareSizes
-		.filter((chunk) => chunk.numberOfBlocks > 0)
-		.map(({size, numberOfBlocks}) => ({size, numberOfBlocks}))
 }
 
 // --- Block constructors ---
@@ -124,9 +94,7 @@ function statsToBlock(stats: BlockStats): Block {
 
 // Full: from getblock verbosity 2 (includes transactionGrid for cube faces)
 function rawToBlock(raw: RawBlock): Block {
-	const feesSat = Math.round(
-		raw.tx.reduce((sum: number, tx) => sum + (tx.fee ?? 0), 0) * 1e8,
-	)
+	const feesSat = Math.round(raw.tx.reduce((sum: number, tx) => sum + (tx.fee ?? 0), 0) * 1e8)
 
 	return {
 		hash: raw.hash,
@@ -138,13 +106,14 @@ function rawToBlock(raw: RawBlock): Block {
 		subsidySat: computeSubsidy(raw.height),
 		feesSat,
 		feeRates: computeFeeRatePercentiles(raw.tx),
-		transactionGrid: transactionGrid(raw.tx, 20),
+		transactionGrid: transactionGrid(raw.tx.map((tx) => tx.weight)),
 	}
 }
 
 // --- Single unified cache ---
 
-const CACHE_DEPTH = 200
+export const MAX_BLOCKS_LIMIT = 200
+const CACHE_DEPTH = MAX_BLOCKS_LIMIT
 const blockCache = new Map<number, Block>()
 
 function evictOldEntries() {
@@ -186,20 +155,99 @@ async function getBlockFull(height: number): Promise<Block> {
 	return block
 }
 
+// --- History reads (scrollable chain) ---
+// Served from a separate LRU so deep scrolling can't evict the hot tip cache.
+// Uses getblockstats only — cheap enough to page through on low-power hardware.
+
+// Grid requests are independent of the history pages and the live tip cache.
+export const getBlockGrid = createGridLoader((hash) => rpcClient.command<string>('getblock', hash, 0))
+
+const HISTORY_CACHE_DEPTH = 2000
+const HISTORY_PAGE_LIMIT = 50
+// Blocks this close to the tip are never put in historyCache: it is only
+// invalidated on bitcoind restart, so a reorg could otherwise pin an orphaned
+// block for that height. The hot blockCache handles the tip and is kept
+// correct by ZMQ.
+const REORG_SAFE_DEPTH = 10
+const historyCache = new Map<number, Block>() // insertion order doubles as LRU order
+
+function historyGet(height: number): Block | undefined {
+	const cached = historyCache.get(height)
+	if (!cached) return undefined
+	// Refresh LRU position
+	historyCache.delete(height)
+	historyCache.set(height, cached)
+	return cached
+}
+
+function historySet(block: Block) {
+	historyCache.set(block.height, block)
+	while (historyCache.size > HISTORY_CACHE_DEPTH) {
+		const oldest = historyCache.keys().next().value
+		if (oldest === undefined) break
+		historyCache.delete(oldest)
+	}
+}
+
+// Page of blocks in [beforeHeight - limit, beforeHeight), oldest-first,
+// clamped to the tip and the prune height. Any height that fails to fetch
+// rejects the whole page: better a retryable error than a partial page the
+// UI would cache as complete forever.
+export async function listPage(beforeHeight: number, limit = 25): Promise<Block[]> {
+	const clampedLimit = Math.max(1, Math.min(limit, HISTORY_PAGE_LIMIT))
+	const info = await rpcClient.command<{blocks: number; pruneheight?: number}>('getblockchaininfo')
+
+	const top = Math.min(beforeHeight - 1, info.blocks)
+	const bottom = Math.max(0, info.pruneheight ?? 0, beforeHeight - clampedLimit)
+	if (top < bottom) return []
+
+	const heights = Array.from({length: top - bottom + 1}, (_, i) => bottom + i)
+	const blocks = new Map<number, Block>()
+	const missing: number[] = []
+	for (const height of heights) {
+		const cached = blockCache.get(height) ?? historyGet(height)
+		if (cached) blocks.set(height, cached)
+		else missing.push(height)
+	}
+
+	// getblockstats can't serve the genesis block (no undo data), so use the
+	// full-block path — it's a landmark people scroll back to.
+	if (missing[0] === 0) {
+		const genesis = (await rpcQueue.add(() => getBlockFull(0))) as Block
+		if (info.blocks >= REORG_SAFE_DEPTH) historySet(genesis)
+		blocks.set(0, genesis)
+		missing.shift()
+	}
+
+	if (missing.length > 0) {
+		// One batched HTTP round trip for the whole page — cheap enough to page
+		// through on low-power hardware.
+		const stats = (await rpcQueue.add(() =>
+			rpcClient.batch<BlockStats>(missing.map((height) => ['getblockstats', height])),
+		)) as BlockStats[]
+
+		for (const stat of stats) {
+			const block = statsToBlock(stat)
+			if (block.height <= info.blocks - REORG_SAFE_DEPTH) historySet(block)
+			blocks.set(block.height, block)
+		}
+	}
+
+	return heights.map((height) => blocks.get(height)!)
+}
+
 // --- Frontend-facing reads ---
 
 export async function list(limit = 200): Promise<Block[]> {
 	const tipHeight = await rpcClient.command<number>('getblockcount')
-	const count = Math.min(limit, tipHeight + 1)
+	const count = Math.min(limit, MAX_BLOCKS_LIMIT, tipHeight + 1)
 
 	// Use lightweight fetch for bulk reads (insights charts).
 	// Home page requests (limit ≤ 5) use full fetch for transactionGrid.
 	const fetchFn = limit <= 5 ? getBlockFull : getBlockLight
 
 	const blocks = (await Promise.all(
-		Array.from({length: count}, (_, i) =>
-			rpcQueue.add(() => fetchFn(tipHeight - i)),
-		),
+		Array.from({length: count}, (_, i) => rpcQueue.add(() => fetchFn(tipHeight - i))),
 	)) as Block[]
 
 	// Return in chronological order (oldest first)
@@ -216,7 +264,8 @@ let fullPrimeComplete = false
 // Bitcoin Knots ZMQ block notifiers are silent during IBD, so this only fires
 // when IBD is complete. During post-IBD catch-up (blocks < headers), we skip
 // until the node reaches the tip. Once at the tip, we fetch the new block by
-// hash, cache it, and broadcast to WebSocket clients.
+// hash, check whether Knots switched branches underneath it (hashblock only
+// announces the new tip), cache it, and broadcast to WebSocket clients.
 blockStream.on('block', async (hash: string) => {
 	if (processing) return
 	processing = true
@@ -227,10 +276,18 @@ blockStream.on('block', async (hash: string) => {
 		// Fetch full block (verbosity 2) — just one block, and we need transactionGrid
 		const raw = await rpcClient.command<RawBlock>('getblock', hash, 2)
 		const block = rawToBlock(raw)
+		const forkHeight = await dropReorgedBlocks([blockCache, historyCache], raw, (height) =>
+			rpcClient.command<string>('getblockhash', height),
+		)
 		blockCache.set(block.height, block)
 		evictOldEntries()
 
-		// Broadcast to WebSocket clients
+		// Broadcast to WebSocket clients. The reorg goes first so clients refetch
+		// replaced blocks from the already-corrected cache.
+		if (forkHeight !== undefined) {
+			console.log(`[blocks] reorg: dropped cached blocks from height ${forkHeight}`)
+			newBlockEmitter.emit('reorg', forkHeight)
+		}
 		newBlockEmitter.emit('block', block)
 
 		// On first at-tip event after startup/IBD, prime the full cache in background
@@ -250,15 +307,20 @@ blockStream.on('block', async (hash: string) => {
 // --- WebSocket (subscribes to processed blocks, no RPC calls) ---
 
 export function wsStream(socket: WebSocket) {
-	const send = (block: Block) => {
+	const send = (message: Block | BlockReorgMessage) => {
 		try {
-			socket.send(JSON.stringify(block))
+			socket.send(JSON.stringify(message))
 		} catch {
 			// Socket may have closed between emit and send
 		}
 	}
+	const sendReorg = (forkHeight: number) => send({type: 'reorg', forkHeight})
 	newBlockEmitter.on('block', send)
-	socket.on('close', () => newBlockEmitter.off('block', send))
+	newBlockEmitter.on('reorg', sendReorg)
+	socket.on('close', () => {
+		newBlockEmitter.off('block', send)
+		newBlockEmitter.off('reorg', sendReorg)
+	})
 }
 
 // --- Cache prime ---
@@ -286,6 +348,7 @@ async function prime() {
 
 function reset() {
 	blockCache.clear()
+	historyCache.clear()
 	fullPrimeComplete = false
 	processing = false
 	priming = false

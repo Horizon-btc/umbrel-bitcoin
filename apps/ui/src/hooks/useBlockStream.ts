@@ -1,11 +1,11 @@
-import {useEffect} from 'react'
+import {useEffect, useRef} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 
-import {useWebSocketToken} from './useWebSocketToken'
+import {subscribeWebSocket} from '../lib/websocket.js'
 import {useSyncStatus} from './useSyncStatus'
 import {syncStage} from '@/lib/sync-progress'
 
-import type {Block} from '#types'
+import {blockPagesKey, blockStreamHandlers} from '../lib/block-stream.js'
 
 // Single global WebSocket for real-time block updates.
 // Call once in the app shell (Layout). On new block, updates every
@@ -14,54 +14,30 @@ import type {Block} from '#types'
 
 export function useBlockStream() {
 	const qc = useQueryClient()
-	const {data: syncStatus} = useSyncStatus()
+	const {data: syncStatus, isError} = useSyncStatus()
 	const stage = syncStage(syncStatus)
-	const {data: tokenData} = useWebSocketToken()
+
+	// The polled height going DOWN (invalidateblock, reindex) means cached
+	// blocks and history pages may hold blocks that left the chain. Knots doesn't
+	// announce blocks being disconnected without a new tip, so the backend can't
+	// send a reorg message for this case. Reorgs to a new tip arrive over the
+	// WebSocket instead (see lib/block-stream.ts).
+	const prevHeightRef = useRef(0)
+	useEffect(() => {
+		const height = syncStatus?.blockHeight ?? 0
+		const prev = prevHeightRef.current
+		prevHeightRef.current = height
+		if (height > 0 && height < prev) {
+			void qc.invalidateQueries({queryKey: ['rpc', 'blocks']})
+			void qc.invalidateQueries({queryKey: blockPagesKey})
+		}
+	}, [syncStatus?.blockHeight, qc])
 
 	useEffect(() => {
-		if (stage !== 'synced' || !tokenData?.token) return
+		// A restarted backend can accept sockets before Knots' RPC is ready.
+		// Reconnect and catch up when the polled RPC query recovers.
+		if (stage !== 'synced' || isError) return
 
-		let ws: WebSocket | undefined
-		let retry = 0
-		let retryTimer: ReturnType<typeof setTimeout> | undefined
-		let cancelled = false
-
-		const open = () => {
-			ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/ws/blocks?token=${tokenData.token}`)
-
-			ws.onopen = () => {
-				retry = 0
-			}
-
-			ws.onmessage = (ev) => {
-				try {
-					const block: Block = JSON.parse(ev.data)
-
-					// Update every ['rpc', 'blocks', *] cache (limit=5, limit=200, etc.)
-					qc.setQueriesData<Block[]>({queryKey: ['rpc', 'blocks']}, (old) => {
-						if (!old) return old
-						if (old.some((b) => b.hash === block.hash)) return old
-						// Maintain oldest-first order (matching REST response)
-						return [...old, block].sort((a, b) => a.height - b.height).slice(-old.length)
-					})
-				} catch {
-					/* ignore bad JSON */
-				}
-			}
-
-			ws.onclose = () => {
-				if (cancelled) return
-				retry = Math.min(retry + 1, 6)
-				retryTimer = globalThis.setTimeout(open, 1_000 * 2 ** (retry - 1))
-			}
-			ws.onerror = () => ws?.close()
-		}
-
-		open()
-		return () => {
-			cancelled = true
-			clearTimeout(retryTimer)
-			ws?.close()
-		}
-	}, [stage, qc, tokenData?.token])
+		return subscribeWebSocket('blocks', blockStreamHandlers(qc))
+	}, [stage, isError, qc])
 }
