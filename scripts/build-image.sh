@@ -68,4 +68,5 @@ git -c core.autocrlf=false -c tar.umask=0022 archive --format=tar HEAD | docker 
 	--provenance=false \
 	--sbom=false \
 	--output "${output},rewrite-timestamp=true" \
+	--annotation "index:org.opencontainers.image.description=Bitcoin Knots" \
 	-
